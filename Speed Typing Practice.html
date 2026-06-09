@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Luyện Đánh Máy</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* CSS cho thanh kéo (resizer) */
+        .resizer {
+            width: 12px;
+            cursor: col-resize;
+            background: #e5e7eb;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: background 0.2s;
+        }
+        .resizer:hover, .resizer:active {
+            background: #d1d5db;
+        }
+        .resizer::after {
+            content: "⋮";
+            color: #6b7280;
+            font-size: 20px;
+        }
+        /* Hiệu ứng gạch bỏ màu xanh lá cho chữ gõ đúng */
+        .matched-text {
+            text-decoration: line-through;
+            color: #16a34a; /* Xanh lá */
+        }
+    </style>
+</head>
+<body class="bg-gray-100 h-screen overflow-hidden flex flex-col font-sans">
+
+    <!-- BANNER CHIA SẺ URL NỘP BÀI -->
+    <div id="url-banner" class="hidden bg-green-100 border-b-2 border-green-500 text-green-800 px-6 py-3 flex justify-between items-center z-50">
+        <div class="flex items-center w-3/4">
+            <span class="font-bold mr-3 whitespace-nowrap">Link nộp bài:</span>
+            <input type="text" id="url-text" class="bg-white px-2 py-1 rounded w-full text-sm font-mono border-gray-300 border outline-none" readonly>
+        </div>
+        <button id="copy-btn" class="bg-green-600 hover:bg-green-700 text-white font-bold py-1.5 px-4 rounded shadow whitespace-nowrap ml-4 transition">
+            Copy Link Nộp Bài
+        </button>
+    </div>
+
+    <!-- MODAL POP-UP THÔNG BÁO -->
+    <div id="alert-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div class="bg-white p-8 rounded-2xl shadow-2xl max-w-sm w-full text-center transform transition-all">
+            <div class="mb-4 text-orange-500">
+                <svg class="w-16 h-16 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            </div>
+            <p id="alert-message" class="text-xl font-bold text-gray-800 mb-6 uppercase"></p>
+            <button id="alert-close" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-8 rounded-lg w-full transition">Đã rõ</button>
+        </div>
+    </div>
+
+    <!-- MÀN HÌNH 1: GIAO DIỆN LUYỆN GÕ (Hiển thị mặc định) -->
+    <div id="app-container" class="flex flex-col h-full w-full">
+        <!-- Header / Controls -->
+        <header class="bg-white shadow-sm border-b p-4 flex flex-wrap items-center justify-between gap-4 z-10">
+            <div class="flex flex-col">
+                <label class="text-xs text-gray-500 font-bold uppercase mb-1">Họ và Tên Học Sinh</label>
+                <input type="text" id="student-name" class="border-2 border-gray-200 rounded-lg p-2.5 outline-none focus:border-blue-500 w-72 bg-gray-50 transition" placeholder="Nhập họ và tên để bắt đầu...">
+            </div>
+            
+            <div class="flex items-center gap-6 bg-gray-50 p-2 px-8 rounded-xl border-2 border-gray-200">
+                <div class="text-center">
+                    <span class="block text-xs text-gray-500 font-bold uppercase mb-1">Thời Gian</span>
+                    <span id="timer" class="text-3xl font-mono font-bold text-gray-800">00:00</span>
+                </div>
+                <div class="w-px h-12 bg-gray-300"></div>
+                <div class="text-center">
+                    <span class="block text-xs text-gray-500 font-bold uppercase mb-1">Số Từ</span>
+                    <span id="word-count" class="text-3xl font-mono font-bold text-gray-800">0</span>
+                </div>
+            </div>
+
+            <div class="flex gap-3">
+                <button id="start-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-xl shadow-md transition transform hover:-translate-y-0.5">Bắt đầu</button>
+                <button id="submit-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-3 px-8 rounded-xl shadow-md transition opacity-50 cursor-not-allowed" disabled>Nộp bài</button>
+            </div>
+        </header>
+
+        <!-- Split Screen Area -->
+        <main class="flex-1 flex overflow-hidden">
+            <!-- Cột trái: Bản gốc -->
+            <div id="left-pane" class="w-1/2 p-8 overflow-y-auto bg-white">
+                <h2 class="text-xl font-black mb-6 text-gray-800 border-b-2 border-gray-100 pb-3 uppercase tracking-wide">Bản Gốc (Không copy)</h2>
+                <div id="original-text" class="text-lg leading-relaxed text-gray-700 whitespace-pre-wrap select-none font-serif"></div>
+            </div>
+
+            <!-- Thanh kéo chia đôi màn hình -->
+            <div id="resizer" class="resizer" title="Kéo để thay đổi tỷ lệ màn hình"></div>
+
+            <!-- Cột phải: Khu vực đánh máy -->
+            <div id="right-pane" class="flex-1 p-8 overflow-y-auto bg-gray-50">
+                <h2 class="text-xl font-black mb-6 text-gray-800 border-b-2 border-gray-200 pb-3 uppercase tracking-wide">Khu Vực Gõ Bài</h2>
+                <textarea id="typing-area" class="w-full h-[calc(100%-4rem)] p-6 border-2 border-blue-300 rounded-2xl resize-none focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100 text-lg leading-relaxed bg-white shadow-inner font-serif transition" placeholder="1. Nhập tên của bạn ở phía trên&#10;2. Nhấn nút 'Bắt đầu' để bắt đầu tính giờ và gõ bài..." disabled onpaste="return false;" ondrop="return false;"></textarea>
+            </div>
+        </main>
+    </div>
+
+    <!-- MÀN HÌNH 2: GIAO DIỆN PHIẾU KẾT QUẢ (Chỉ hiện khi truy cập bằng Link nộp bài) -->
+    <div id="result-container" class="hidden h-full w-full overflow-y-auto flex items-center justify-center p-6 bg-gray-100">
+        <div class="bg-white p-10 rounded-3xl shadow-2xl max-w-4xl w-full border border-gray-200">
+            <div class="flex flex-col md:flex-row items-center justify-between mb-10 border-b-2 border-gray-100 pb-6 gap-4">
+                <h1 class="text-4xl font-black text-blue-700 uppercase tracking-tight">Phiếu Kết Quả</h1>
+                <span class="bg-green-100 text-green-700 px-6 py-2.5 rounded-full font-bold text-sm tracking-wide border border-green-200 shadow-sm">Đã lưu kết quả</span>
+            </div>
+            
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
+                <div class="bg-blue-50 p-6 rounded-2xl border border-blue-100">
+                    <span class="block text-xs text-blue-500 mb-2 uppercase tracking-widest font-bold">Họ và Tên</span>
+                    <strong id="res-name" class="text-2xl text-blue-900 block truncate"></strong>
+                </div>
+                <div class="bg-orange-50 p-6 rounded-2xl border border-orange-100">
+                    <span class="block text-xs text-orange-500 mb-2 uppercase tracking-widest font-bold">Thời gian hoàn thành</span>
+                    <strong id="res-time" class="text-2xl text-orange-900"></strong>
+                </div>
+                <div class="bg-green-50 p-6 rounded-2xl border border-green-100">
+                    <span class="block text-xs text-green-500 mb-2 uppercase tracking-widest font-bold">Số từ đạt được</span>
+                    <strong id="res-words" class="text-2xl text-green-900"></strong>
+                </div>
+            </div>
+
+            <div class="mb-4 text-xs font-bold text-gray-400 uppercase tracking-widest">Nội dung học sinh đã gõ:</div>
+            <div id="res-content" class="p-8 bg-gray-50 rounded-2xl whitespace-pre-wrap break-words border border-gray-200 min-h-[300px] text-gray-800 leading-relaxed shadow-inner text-lg font-serif"></div>
+            
+            <div class="mt-10 flex justify-center border-t-2 border-gray-100 pt-8">
+                <button onclick="window.location.href=window.location.pathname" class="bg-gray-800 hover:bg-gray-900 text-white font-bold py-3.5 px-10 rounded-xl shadow-lg transition transform hover:-translate-y-1">Trở về trang luyện tập</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Nội dung bản gốc
+        const rawText = `Opinions are divided on whether teachers have a greater influence on children's intellectual and social development after they start school. In my opinion, both parents and teachers play important roles in educating children and helping them become responsible members of society.
+
+On the one hand, teachers have a strong influence on children's intellectual development because of their knowledge and ability to manage classrooms. Firstly, teachers are trained to meet different learning needs and use suitable teaching methods to help students overcome academic difficulties. Through interesting and interactive lessons, students are encouraged to explore new topics and discover their interests, which can develop a long-term love of learning. In addition, teachers help students improve their thinking skills by creating opportunities for cooperation in class. For example, students can learn critical thinking and teamwork through group activities and discussions. These experiences support their overall development as well as their academic progress.
+
+However, children's social behavior is mainly shaped by their parents, especially during their early years. Parents influence their children's social development through regular guidance and daily interactions both at home and in the community. For example, when parents communicate politely and treat others with respect, children are likely to copy these behaviors. Furthermore, parents can teach children how to deal with situations that they may not learn about at school, helping them better understand themselves and their role in society. For instance, children can learn to solve conflicts with friends or siblings by practicing respectful communication. Therefore, emotional intelligence and appropriate social behavior are largely developed through positive parenting.
+
+In conclusion, I agree that teachers have a greater impact on children's intellectual growth, while parents play the more important role in developing their social skills.`;
+
+        // Tiện ích chống mã độc HTML
+        function escapeHTML(str) {
+            return str.replace(/[&<>'"]/g, tag => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+            }[tag] || tag));
+        }
+
+        // BIẾN XÁC ĐỊNH CHẾ ĐỘ HIỂN THỊ (APP HAY KẾT QUẢ)
+        const urlParams = new URLSearchParams(window.location.search);
+        const isResultMode = urlParams.has('content') && urlParams.has('name');
+
+        if (isResultMode) {
+            // === CHẾ ĐỘ 2: XEM KẾT QUẢ ===
+            document.getElementById('app-container').classList.add('hidden');
+            document.getElementById('result-container').classList.remove('hidden');
+
+            document.getElementById('res-name').textContent = urlParams.get('name') || 'Ẩn danh';
+            document.getElementById('res-time').textContent = urlParams.get('time') || '--:--';
+            document.getElementById('res-words').textContent = urlParams.get('words') + " từ" || '0 từ';
+            document.getElementById('res-content').innerHTML = escapeHTML(urlParams.get('content') || '');
+
+        } else {
+            // === CHẾ ĐỘ 1: LUYỆN ĐÁNH MÁY MẶC ĐỊNH ===
+            let isStarted = false;
+            let isSubmitted = false;
+            let secondsElapsed = 0;
+            let timerInterval = null;
+
+            // DOM Elements
+            const studentName = document.getElementById('student-name');
+            const startBtn = document.getElementById('start-btn');
+            const submitBtn = document.getElementById('submit-btn');
+            const typingArea = document.getElementById('typing-area');
+            const originalTextContainer = document.getElementById('original-text');
+            const wordCountDisplay = document.getElementById('word-count');
+            const timerDisplay = document.getElementById('timer');
+            
+            // Khởi tạo văn bản gốc
+            originalTextContainer.innerHTML = `<span class="select-none">${escapeHTML(rawText)}</span>`;
+
+            // Hàm xử lý Pop-up Modal
+            const alertModal = document.getElementById('alert-modal');
+            const alertMessage = document.getElementById('alert-message');
+            document.getElementById('alert-close').addEventListener('click', () => alertModal.classList.add('hidden'));
+            
+            function showPopup(msg) {
+                alertMessage.textContent = msg;
+                alertModal.classList.remove('hidden');
+            }
+
+            // Xử lý nút Bắt đầu
+            startBtn.addEventListener('click', () => {
+                const name = studentName.value.trim();
+                if (!name) {
+                    showPopup('Vui lòng nhập Họ và Tên học sinh!');
+                    studentName.focus();
+                    return;
+                }
+                if (isStarted) return;
+                
+                isStarted = true;
+                studentName.disabled = true;
+                typingArea.disabled = false;
+                typingArea.placeholder = "Bắt đầu gõ bản gốc vào đây...";
+                typingArea.focus();
+                
+                startBtn.classList.add('opacity-50', 'cursor-not-allowed', 'bg-gray-500');
+                startBtn.textContent = 'Đang tính giờ...';
+                
+                submitBtn.disabled = false;
+                submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+
+                timerInterval = setInterval(() => {
+                    secondsElapsed++;
+                    const m = Math.floor(secondsElapsed / 60).toString().padStart(2, '0');
+                    const s = (secondsElapsed % 60).toString().padStart(2, '0');
+                    timerDisplay.textContent = `${m}:${s}`;
+
+                    // Cảnh báo thời gian
+                    if (secondsElapsed === 30 * 60) showPopup("Hãy nhanh tay viết lên xíu nhé");
+                    else if (secondsElapsed === 40 * 60) showPopup("Nhanh tay! Nhanh tay! Nhanh tay!");
+                    else if (secondsElapsed === 50 * 60) showPopup("Nhanh tay! Nhanh tay! Nhanh tay!");
+                    else if (secondsElapsed === 60 * 60) {
+                        clearInterval(timerInterval);
+                        handleSubmit();
+                    }
+                }, 1000);
+            });
+
+            // Logic so khớp khi đánh máy
+            typingArea.addEventListener('input', () => {
+                if (!isStarted || isSubmitted) return;
+                
+                const typedText = typingArea.value;
+                wordCountDisplay.textContent = typedText.trim() === '' ? 0 : typedText.trim().split(/\s+/).length;
+
+                let matchIndex = 0;
+                const typedLen = typedText.length;
+                const rawLen = rawText.length;
+                
+                // Khớp chính xác từng ký tự
+                while (matchIndex < typedLen && matchIndex < rawLen) {
+                    if (typedText[matchIndex] === rawText[matchIndex]) {
+                        matchIndex++;
+                    } else {
+                        break;
+                    }
+                }
+
+                // Nếu gõ dư/sai -> Khóa nút nộp bài
+                if (typedLen > matchIndex) {
+                    submitBtn.disabled = true;
+                    submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+                } else {
+                    submitBtn.disabled = false;
+                    submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+                }
+
+                // Render lại đoạn văn gốc
+                const matchedPart = rawText.substring(0, matchIndex);
+                const remainingPart = rawText.substring(matchIndex);
+                
+                let html = "";
+                if (matchedPart) html += `<span class="matched-text select-none">${escapeHTML(matchedPart)}</span>`;
+                if (remainingPart) html += `<span class="select-none">${escapeHTML(remainingPart)}</span>`;
+                
+                originalTextContainer.innerHTML = html || `<span class="select-none">${escapeHTML(rawText)}</span>`;
+            });
+
+            // Xử lý nộp bài & tạo URL
+            function handleSubmit() {
+                isSubmitted = true;
+                clearInterval(timerInterval);
+                typingArea.disabled = true;
+                submitBtn.disabled = true;
+                submitBtn.classList.add('opacity-50', 'cursor-not-allowed', 'bg-gray-500');
+                submitBtn.textContent = 'Đã Nộp';
+
+                // Encode URL
+                const baseUrl = window.location.href.split('?')[0];
+                const finalUrl = `${baseUrl}?name=${encodeURIComponent(studentName.value.trim())}&time=${encodeURIComponent(timerDisplay.textContent)}&words=${encodeURIComponent(wordCountDisplay.textContent)}&content=${encodeURIComponent(typingArea.value)}`;
+                
+                const urlBanner = document.getElementById('url-banner');
+                const urlInput = document.getElementById('url-text');
+                
+                urlInput.value = finalUrl;
+                urlBanner.classList.remove('hidden');
+            }
+
+            submitBtn.addEventListener('click', () => {
+                if (!submitBtn.disabled) handleSubmit();
+            });
+
+            // Nút Copy Link 
+            document.getElementById('copy-btn').addEventListener('click', function() {
+                const urlInput = document.getElementById('url-text');
+                urlInput.select();
+                urlInput.setSelectionRange(0, 99999); // Mobile
+                
+                try {
+                    document.execCommand('copy');
+                    const originalText = this.textContent;
+                    this.textContent = 'Đã Copy Thành Công!';
+                    this.classList.replace('bg-green-600', 'bg-gray-700');
+                    setTimeout(() => {
+                        this.textContent = originalText;
+                        this.classList.replace('bg-gray-700', 'bg-green-600');
+                    }, 2000);
+                } catch (err) {
+                    showPopup("Không thể copy tự động, vui lòng bôi đen link và copy thủ công!");
+                }
+            });
+
+            // Logic thanh kéo (Draggable Resizer)
+            const resizer = document.getElementById('resizer');
+            const leftPane = document.getElementById('left-pane');
+            const mainContainer = leftPane.parentElement;
+            let isResizing = false;
+
+            resizer.addEventListener('mousedown', () => {
+                isResizing = true;
+                document.body.style.cursor = 'col-resize';
+                typingArea.style.pointerEvents = 'none'; // Ngăn lỗi giật chuột khi kéo
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (!isResizing) return;
+                let newWidth = (e.clientX / mainContainer.getBoundingClientRect().width) * 100;
+                if (newWidth < 20) newWidth = 20; // Giới hạn tối thiểu 20%
+                if (newWidth > 80) newWidth = 80; // Giới hạn tối đa 80%
+                leftPane.style.width = `${newWidth}%`;
+            });
+
+            document.addEventListener('mouseup', () => {
+                if (isResizing) {
+                    isResizing = false;
+                    document.body.style.cursor = 'default';
+                    typingArea.style.pointerEvents = 'auto';
+                }
+            });
+        }
+    </script>
+</body>
+</html>
